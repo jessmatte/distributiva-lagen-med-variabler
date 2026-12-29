@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=2709d9d6-0659-4c76-9fb4-aef53c7665aa
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Distributiva Lagen med Variabler</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <style>
+        [v-cloak] { display: none; }
+        .shake { animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased min-h-screen py-6 px-4">
+    <div id="app" v-cloak class="max-w-5xl mx-auto space-y-4">
+        
+        <!-- Header Card -->
+        <header class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                    <h1 class="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                        <span>Distributiva Lagen med Variabler</span>
+                        <span v-if="currentPhaseData.badge" 
+                              class="text-xs px-2 py-0.5 rounded-full font-bold uppercase tracking-wider"
+                              :class="currentPhaseData.badgeColor">
+                            {{ currentPhaseData.badge }}
+                        </span>
+                    </h1>
+                    <p class="text-xs text-slate-500">{{ currentPhaseData.subtitle }}</p>
+                </div>
+                <div class="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+                    Fasmål: <span class="text-blue-600 font-bold">{{ phaseStats[currentPhase].completed }} / {{ targetForPhase(currentPhase) }}</span> slutförda
+                </div>
+            </div>
+
+            <!-- Phase Navigation Bar (Stepper - 3 Phases) -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button v-for="p in 3" :key="p"
+                        @click="switchPhase(p)"
+                        :disabled="!isPhaseUnlocked(p)"
+                        class="px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between border transition"
+                        :class="getPhaseBtnClass(p)">
+                    <span class="truncate mr-1">{{ phasesMeta[p].shortName }}</span>
+                    <span>
+                        <span v-if="phaseStats[p].completed >= targetForPhase(p)" class="text-emerald-600 font-bold">✓</span>
+                        <span v-else-if="!isPhaseUnlocked(p)" class="text-slate-400">🔒</span>
+                        <span v-else class="text-xs opacity-75">{{ phaseStats[p].completed }}/{{ targetForPhase(p) }}</span>
+                    </span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Two-Column Workspace Grid -->
+        <main class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            
+            <!-- LEFT COLUMN: Problem Display, Area Model & Goal -->
+            <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between space-y-4">
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between text-xs text-slate-500">
+                        <span class="font-semibold uppercase tracking-wider">Uppgift {{ phaseStats[currentPhase].completed + 1 }} av {{ targetForPhase(currentPhase) }}</span>
+                        <span class="bg-slate-100 text-slate-700 font-mono px-2 py-0.5 rounded">Fas {{ currentPhase }}</span>
+                    </div>
+
+                    <!-- Main Expression Box -->
+                    <div class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl p-5 text-center">
+                        <div class="text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-wide font-mono">
+                            {{ currentExercise.expr }}
+                        </div>
+                    </div>
+
+                    <!-- FAS 2: AREA MODEL (1x2 GRID) -->
+                    <div v-if="areaModel" class="space-y-2 pt-1">
+                        <div class="text-xs font-bold text-slate-700 flex items-center gap-1">
+                            <span>📐 Area-modellen (Rutan):</span>
+                        </div>
+                        <div class="border-2 border-slate-300 rounded-lg overflow-hidden bg-slate-50 p-2">
+                            <div class="grid grid-cols-12 gap-1.5 text-center font-mono">
+                                <!-- Top Width Labels -->
+                                <div class="col-span-3"></div>
+                                <div class="col-span-4 bg-blue-100 text-blue-950 py-1.5 font-bold text-base sm:text-lg rounded border border-blue-200">
+                                    {{ areaModel.w1 }}
+                                </div>
+                                <div class="col-span-5 bg-blue-100 text-blue-950 py-1.5 font-bold text-base sm:text-lg rounded border border-blue-200">
+                                    {{ areaModel.w2 }}
+                                </div>
+                                
+                                <!-- Height & Cells -->
+                                <div class="col-span-3 bg-amber-100 text-amber-950 font-bold text-base sm:text-lg flex items-center justify-center rounded py-4 border border-amber-200">
+                                    {{ areaModel.h }}
+                                </div>
+                                <div class="col-span-4 border-2 border-dashed rounded flex flex-col items-center justify-center p-2 transition-all min-h-[64px]"
+                                     :class="areaModel.cell1Solved ? 'bg-emerald-100 border-emerald-500 text-emerald-950 text-lg sm:text-xl shadow-inner' : 'bg-white border-slate-300 text-slate-400'">
+                                    <span class="text-[10px] uppercase text-slate-400 font-sans block font-semibold">Ruta 1</span>
+                                    <span class="tracking-wide">{{ areaModel.cell1Solved ? areaModel.cell1Value : '?' }}</span>
+                                </div>
+                                <div class="col-span-5 border-2 border-dashed rounded flex flex-col items-center justify-center p-2 transition-all min-h-[64px]"
+                                     :class="areaModel.cell2Solved ? 'bg-emerald-100 border-emerald-500 text-emerald-950 text-lg sm:text-xl shadow-inner' : 'bg-white border-slate-300 text-slate-400'">
+                                    <span class="text-[10px] uppercase text-slate-400 font-sans block font-semibold">Ruta 2</span>
+                                    <span class="tracking-wide">{{ areaModel.cell2Solved ? areaModel.cell2Value : '?' }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Dynamic Hint Trigger Box -->
+                    <div v-if="hintMessage" class="bg-blue-50 border-l-4 border-blue-400 p-3 rounded-r-lg text-xs text-blue-900 space-y-1">
+                        <div class="font-bold">💡 Tips:</div>
+                        <div>{{ hintMessage }}</div>
+                    </div>
+                </div>
+
+                <!-- Phase-Specific Dynamic Goal Box -->
+                <div class="bg-slate-50 border border-slate-200 p-3.5 rounded-lg text-xs text-slate-700 space-y-1">
+                    <div class="font-bold text-slate-900">🎯 Målet med uttrycket:</div>
+                    <div v-if="currentPhase === 1">Multiplicera ihop sifferfaktorer och variabler till ett så kort uttryck som möjligt.</div>
+                    <div v-else-if="currentPhase === 2">Multiplicera in variabeln i parentesen för att ta bort den.</div>
+                    <div v-else-if="currentPhase === 3">Utveckla parentesen och samla sedan ihop likadana termer.</div>
+                </div>
+            </section>
+
+            <!-- RIGHT COLUMN: Interaction & Input Workspace -->
+            <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-4 flex flex-col justify-between">
+                <div>
+                    <!-- Workspace Mode Selector Tabs -->
+                    <div class="flex border-b border-slate-200 mb-4">
+                        <button @click="workspaceMode = 'guided'" 
+                                class="py-2 px-4 text-xs font-semibold border-b-2 transition"
+                                :class="workspaceMode === 'guided' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'">
+                            Steg för steg (Guidad)
+                        </button>
+                        <button @click="workspaceMode = 'scratchpad'" 
+                                class="py-2 px-4 text-xs font-semibold border-b-2 transition"
+                                :class="workspaceMode === 'scratchpad' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'">
+                            Kladdpapper & Direkt
+                        </button>
+                    </div>
+
+                    <!-- GUIDED MODE -->
+                    <div v-if="workspaceMode === 'guided'" class="space-y-4">
+                        <div v-for="(step, idx) in steps" :key="idx" class="space-y-1">
+                            <div class="flex items-center justify-between gap-2">
+                                <label class="block text-xs font-semibold text-slate-700 truncate">{{ step.label }}</label>
+                                <!-- Symbol Buttons Toolbar: +, -, ·, ^ -->
+                                <div v-if="!step.disabled" class="flex gap-1 shrink-0">
+                                    <button @click="insertSymbolStep(idx, '+')" 
+                                            title="Infoga plus (+)"
+                                            class="w-8 h-8 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 rounded-md text-base text-slate-800 transition shadow-sm flex items-center justify-center leading-none">
+                                        +
+                                    </button>
+                                    <button @click="insertSymbolStep(idx, '-')" 
+                                            title="Infoga minus (-)"
+                                            class="w-8 h-8 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 rounded-md text-base text-slate-800 transition shadow-sm flex items-center justify-center leading-none">
+                                        -
+                                    </button>
+                                    <button @click="insertSymbolStep(idx, '·')" 
+                                            title="Infoga gånger (·)"
+                                            class="w-8 h-8 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 rounded-md text-base text-slate-800 transition shadow-sm flex items-center justify-center leading-none">
+                                        ·
+                                    </button>
+                                    <button @click="insertSymbolStep(idx, '^')" 
+                                            title="Infoga upphöjt till (^)"
+                                            class="w-8 h-8 bg-blue-50 hover:bg-blue-100 active:bg-blue-200 border border-blue-300 rounded-md text-base text-blue-900 transition shadow-sm flex items-center justify-center leading-none">
+                                        ^
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="flex gap-2">
+                                <input type="text" 
+                                       v-model="step.value"
+                                       :disabled="step.disabled"
+                                       :id="'step-input-' + idx"
+                                       @focus="activeInputId = 'step-input-' + idx"
+                                       @keydown.enter="submitStep(idx)"
+                                       placeholder=""
+                                       class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500 font-mono"
+                                       :class="{ 'shake border-red-500': step.hasError }">
+                                <button @click="submitStep(idx)" 
+                                        :disabled="step.disabled"
+                                        class="px-4 py-2 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed transition">
+                                    Svara
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SCRATCHPAD MODE -->
+                    <div v-else class="space-y-3">
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between">
+                                <label class="block text-xs font-semibold text-slate-700">Anteckningar / Kladdpapper</label>
+                                <div class="flex gap-1">
+                                    <button @click="insertSymbolDirect('+')" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md text-base text-slate-800 transition flex items-center justify-center leading-none">+</button>
+                                    <button @click="insertSymbolDirect('-')" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md text-base text-slate-800 transition flex items-center justify-center leading-none">-</button>
+                                    <button @click="insertSymbolDirect('·')" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md text-base text-slate-800 transition flex items-center justify-center leading-none">·</button>
+                                    <button @click="insertSymbolDirect('^')" class="w-8 h-8 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-md text-base text-blue-900 transition flex items-center justify-center leading-none">^</button>
+                                </div>
+                            </div>
+                            <textarea v-model="scratchpadText" 
+                                      id="scratchpad-area"
+                                      placeholder=""
+                                      class="w-full h-32 p-3 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50 resize-y"></textarea>
+                        </div>
+
+                        <div class="space-y-1 pt-2 border-t">
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-xs font-semibold text-slate-700">
+                                    Slutgiltigt förenklat uttryck
+                                </label>
+                                <div class="flex gap-1">
+                                    <button @click="insertSymbolDirectAnswer('+')" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md text-base text-slate-800 transition flex items-center justify-center leading-none">+</button>
+                                    <button @click="insertSymbolDirectAnswer('-')" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md text-base text-slate-800 transition flex items-center justify-center leading-none">-</button>
+                                    <button @click="insertSymbolDirectAnswer('·')" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md text-base text-slate-800 transition flex items-center justify-center leading-none">·</button>
+                                    <button @click="insertSymbolDirectAnswer('^')" class="w-8 h-8 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded-md text-base text-blue-900 transition flex items-center justify-center leading-none">^</button>
+                                </div>
+                            </div>
+                            <div class="flex gap-2">
+                                <input type="text" 
+                                       v-model="directAnswer"
+                                       id="direct-input"
+                                       @focus="activeInputId = 'direct-input'"
+                                       @keydown.enter="submitDirect"
+                                       placeholder=""
+                                       class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                                       :class="{ 'shake border-red-500': directError }">
+                                <button @click="submitDirect" 
+                                        class="px-4 py-2 text-xs font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition">
+                                    Svara
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Visual Feedback Box -->
+                    <div v-if="feedback" 
+                         class="mt-3 p-3 rounded-lg text-lg sm:text-xl font-normal transition flex items-center justify-between"
+                         :class="feedback.type === 'error' ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'">
+                        <span>{{ feedback.msg }}</span>
+                    </div>
+
+                    <!-- MANUAL NEXT QUESTION BUTTON -->
+                    <div v-if="isCurrentExerciseComplete" class="mt-4 pt-3 border-t border-slate-100">
+                        <button @click="nextExerciseManually" 
+                                class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2">
+                            <span>Nästa uppgift</span>
+                            <span>➔</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Action Controls -->
+                <div class="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
+                    <button @click="triggerHint" class="text-slate-600 hover:text-blue-600 font-semibold flex items-center gap-1">
+                        ❓ Hjälp & Ledtråd
+                    </button>
+                    <button @click="resetCurrentWorkspace" class="text-slate-400 hover:text-slate-600">
+                        Rensa svar
+                    </button>
+                </div>
+            </section>
+        </main>
+
+        <!-- Completion Modal -->
+        <div v-if="completionModal" class="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl">
+                <div class="text-4xl">🎉</div>
+                <h2 class="text-xl font-bold text-slate-900">{{ completionModal.title }}</h2>
+                <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{{ completionModal.body }}</p>
+                
+                <div v-if="completionModal.isFinal" class="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-emerald-800 text-xs font-bold">
+                    Bra jobbat! Du har klarat alla faser.<br>Visa den här skärmen för din lärare!
+                </div>
+
+                <button @click="closeCompletionModal" class="w-full py-2.5 bg-blue-600 text-white rounded-xl font-bold text-xs hover:bg-blue-700 transition">
+                    {{ completionModal.btnText }}
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                const currentPhase = ref(1);
+                const workspaceMode = ref('guided');
+                const teacherMode = ref(false);
+
+                // Fas 1: 6 exercises, Fas 2: 3 exercises, Fas 3: 3 exercises
+                function targetForPhase(p) {
+                    if (p === 1) return 6;
+                    if (p === 2) return 3;
+                    return 3;
+                }
+
+                const phaseStats = ref({
+                    1: { completed: 0 },
+                    2: { completed: 0 },
+                    3: { completed: 0 }
+                });
+
+                const currentExercise = ref({});
+                const areaModel = ref(null);
+                const steps = ref([]);
+                const activeStepIdx = ref(0);
+                const activeInputId = ref('step-input-0');
+                const directAnswer = ref('');
+                const directError = ref(false);
+                const scratchpadText = ref('');
+                const feedback = ref(null);
+                const hintMessage = ref('');
+                const completionModal = ref(null);
+                const isCurrentExerciseComplete = ref(false);
+
+                const phasesMeta = {
+                    1: { name: 'Fas 1: Multiplikation med variabler & siffror', shortName: 'Fas 1', subtitle: 'Multiplicera variabler och konstanter (6 uppgifter)', badge: null, badgeColor: '' },
+                    2: { name: 'Fas 2: Distributiva lagen (Variabelfaktor)', shortName: 'Fas 2', subtitle: 'Multiplicera in en variabel i parentesen (3 uppgifter)', badge: null, badgeColor: '' },
+                    3: { name: 'Fas 3: Förenkling med ytterligare termer', shortName: 'Fas 3', subtitle: 'Utveckla parenteser och samla likadana termer (3 uppgifter)', badge: 'AVANCERAD', badgeColor: 'bg-purple-100 text-purple-800 border border-purple-300' }
+                };
+
+                const currentPhaseData = computed(() => phasesMeta[currentPhase.value]);
+
+                function isPhaseUnlocked(p) {
+                    if (teacherMode.value || p === 1) return true;
+                    return phaseStats.value[p - 1].completed >= targetForPhase(p - 1);
+                }
+
+                function getPhaseBtnClass(p) {
+                    if (currentPhase.value === p) return 'border-blue-600 bg-blue-50 text-blue-700';
+                    if (isPhaseUnlocked(p)) return 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50';
+                    return 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed';
+                }
+
+                function formatPrettyMath(str) {
+                    return str
+                        .replace(/\^2/g, '²')
+                        .replace(/\*|\·/g, '·');
+                }
+
+                function generateExercise(phase) {
+                    const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+                    const taskIndex = phaseStats.value[phase].completed;
+                    const vars = ['x', 'a', 'b'];
+                    const v = vars[taskIndex % vars.length];
+
+                    if (phase === 1) {
+                        let expr = '';
+                        let finalStr = '';
+
+                        if (taskIndex === 0) {
+                            const c1 = randInt(2, 4);
+                            const c2 = randInt(2, 5);
+                            expr = `${c1} · ${v} · ${c2}`;
+                            finalStr = `${c1 * c2}${v}`;
+                        } else if (taskIndex === 1) {
+                            const c1 = randInt(2, 4);
+                            const c2 = -randInt(2, 5);
+                            expr = `${c1} · (${c2}) · ${v}`;
+                            finalStr = `${c1 * c2}${v}`;
+                        } else if (taskIndex === 2) {
+                            expr = `${v} · ${v}`;
+                            finalStr = `${v}²`;
+                        } else if (taskIndex === 3) {
+                            expr = `-${v} · ${v}`;
+                            finalStr = `-${v}²`;
+                        } else if (taskIndex === 4) {
+                            const c1 = randInt(2, 4);
+                            const c2 = -randInt(2, 4);
+                            expr = `${c1}${v} · (${c2}${v})`;
+                            finalStr = `${c1 * c2}${v}²`;
+                        } else {
+                            const c1 = -randInt(2, 4);
+                            const c2 = -randInt(2, 4);
+                            expr = `${c1}${v} · (${c2}${v})`;
+                            finalStr = `${c1 * c2}${v}²`;
+                        }
+
+                        return {
+                            expr,
+                            areaModel: null,
+                            steps: [
+                                { label: 'Skriv det förenklade uttrycket:', target: finalStr }
+                            ],
+                            final: finalStr,
+                            hint: 'Sätt ihop sifferfaktorer genom multiplikation. Tänk på teckenreglerna när du multiplicerar negativa tal.'
+                        };
+                    } else if (phase === 2) {
+                        const coeffOutside = randInt(1, 3);
+                        const coeffInside1 = randInt(2, 5);
+                        const constInside2 = randInt(1, 6) * (randInt(0, 1) === 0 ? 1 : -1);
+
+                        const outsideStr = coeffOutside === 1 ? v : `${coeffOutside}${v}`;
+                        const signStr = constInside2 > 0 ? '+' : '-';
+                        const absConst = Math.abs(constInside2);
+
+                        const varTermInside = `${coeffInside1}${v}`;
+                        const constTermInside = `${signStr} ${absConst}`;
+
+                        const isVarFirst = taskIndex % 2 === 0;
+                        const insideStr = isVarFirst 
+                            ? `${varTermInside} ${constTermInside}`
+                            : `${constInside2 > 0 ? absConst : '-' + absConst} + ${varTermInside}`;
+
+                        const expr = `${outsideStr}(${insideStr})`;
+
+                        const w1 = isVarFirst ? varTermInside : `${constInside2 > 0 ? absConst : '-' + absConst}`;
+                        const w2 = isVarFirst ? `${constTermInside}` : `+ ${varTermInside}`;
+
+                        const cellVarVal = `${coeffOutside * coeffInside1}${v}²`;
+                        const cellConstVal = constInside2 > 0 ? `${coeffOutside * constInside2}${v}` : `-${coeffOutside * absConst}${v}`;
+
+                        const cell1Val = isVarFirst ? cellVarVal : cellConstVal;
+                        const cell2Val = isVarFirst ? cellConstVal : cellVarVal;
+
+                        const finalStr = isVarFirst 
+                            ? `${cellVarVal} ${constInside2 > 0 ? '+ ' + coeffOutside * absConst + v : '- ' + coeffOutside * absConst + v}`
+                            : `${cellConstVal} + ${cellVarVal}`;
+
+                        return {
+                            expr,
+                            areaModel: {
+                                h: outsideStr,
+                                w1: w1,
+                                w2: w2,
+                                cell1Solved: false,
+                                cell2Solved: false,
+                                cell1Value: cell1Val,
+                                cell2Value: cell2Val
+                            },
+                            steps: [
+                                { label: `1. Vad blir produkten i Ruta 1?`, target: cell1Val, isCell1: true },
+                                { label: `2. Vad blir produkten i Ruta 2?`, target: cell2Val, isCell2: true },
+                                { label: `3. Skriv ihop hela det utvecklade uttrycket:`, target: finalStr }
+                            ],
+                            final: finalStr,
+                            hint: 'Multiplicera termen utanför med båda termerna inuti parentesen.'
+                        };
+                    } else {
+                        const cOut = randInt(1, 3);
+                        const cIn1 = randInt(2, 4);
+                        const cIn2 = randInt(1, 5) * (randInt(0, 1) === 0 ? 1 : -1);
+
+                        const outStr = cOut === 1 ? v : `${cOut}${v}`;
+                        const signInside = cIn2 > 0 ? '+' : '-';
+                        const absIn2 = Math.abs(cIn2);
+                        const brackExpr = `${outStr}(${cIn1}${v} ${signInside} ${absIn2})`;
+
+                        const quadTerm = cOut * cIn1;
+                        const linTerm = cOut * cIn2;
+
+                        const isExtraQuad = taskIndex % 2 === 0;
+                        const isPlacedBefore = Math.floor(taskIndex / 2) % 2 === 1;
+
+                        let expr = '';
+                        let expandedStep = '';
+                        let finalStr = '';
+
+                        if (isExtraQuad) {
+                            const extraCoeff = randInt(2, 5);
+                            const extraStr = `${extraCoeff}${v}²`;
+
+                            if (isPlacedBefore) {
+                                expr = `${extraStr} + ${brackExpr}`;
+                                expandedStep = `${extraStr} + ${quadTerm}${v}² ${linTerm >= 0 ? '+ ' + linTerm + v : '- ' + Math.abs(linTerm) + v}`;
+                            } else {
+                                expr = `${brackExpr} + ${extraStr}`;
+                                expandedStep = `${quadTerm}${v}² ${linTerm >= 0 ? '+ ' + linTerm + v : '- ' + Math.abs(linTerm) + v} + ${extraStr}`;
+                            }
+
+                            const totQuad = quadTerm + extraCoeff;
+                            finalStr = `${totQuad}${v}² ${linTerm >= 0 ? '+ ' + linTerm + v : '- ' + Math.abs(linTerm) + v}`;
+                        } else {
+                            const extraCoeff = randInt(2, 6) * (randInt(0, 1) === 0 ? 1 : -1);
+                            const extraStr = extraCoeff > 0 ? `${extraCoeff}${v}` : `-${Math.abs(extraCoeff)}${v}`;
+
+                            if (isPlacedBefore) {
+                                expr = `${extraStr} + ${brackExpr}`;
+                                expandedStep = `${extraStr} + ${quadTerm}${v}² ${linTerm >= 0 ? '+ ' + linTerm + v : '- ' + Math.abs(linTerm) + v}`;
+                            } else {
+                                const signExtra = extraCoeff > 0 ? '+' : '-';
+                                expr = `${brackExpr} ${signExtra} ${Math.abs(extraCoeff)}${v}`;
+                                expandedStep = `${quadTerm}${v}² ${linTerm >= 0 ? '+ ' + linTerm + v : '- ' + Math.abs(linTerm) + v} ${signExtra} ${Math.abs(extraCoeff)}${v}`;
+                            }
+
+                            const totLin = linTerm + extraCoeff;
+                            const linPart = totLin === 0 ? '' : (totLin > 0 ? `+ ${totLin}${v}` : `- ${Math.abs(totLin)}${v}`);
+                            finalStr = `${quadTerm}${v}² ${linPart}`.trim();
+                        }
+
+                        return {
+                            expr,
+                            areaModel: null,
+                            steps: [
+                                { label: '1. Multiplicera in i parentesen och skriv om hela uttrycket:', target: expandedStep },
+                                { label: '2. Förenkla genom att slå ihop likadana termer:', target: finalStr }
+                            ],
+                            final: finalStr,
+                            hint: 'Utveckla parentesen först. Slå sedan ihop alla x²-termer för sig och x-termer för sig.'
+                        };
+                    }
+                }
+
+                function loadNextExercise() {
+                    feedback.value = null;
+                    hintMessage.value = '';
+                    directAnswer.value = '';
+                    directError.value = false;
+                    scratchpadText.value = '';
+                    isCurrentExerciseComplete.value = false;
+
+                    const ex = generateExercise(currentPhase.value);
+                    currentExercise.value = ex;
+                    areaModel.value = ex.areaModel;
+                    hintMessage.value = ex.hint;
+
+                    steps.value = ex.steps.map((s, i) => ({
+                        ...s,
+                        value: '',
+                        disabled: i !== 0,
+                        hasError: false
+                    }));
+                    activeStepIdx.value = 0;
+                    activeInputId.value = 'step-input-0';
+
+                    nextTick(() => {
+                        focusInput('step-input-0');
+                    });
+                }
+
+                function focusInput(id) {
+                    const el = document.getElementById(id);
+                    if (el) el.focus();
+                }
+
+                function insertSymbolStep(stepIdx, symbol) {
+                    const step = steps.value[stepIdx];
+                    if (step && !step.disabled) {
+                        step.value += symbol;
+                        focusInput('step-input-' + stepIdx);
+                    }
+                }
+
+                function insertSymbolDirect(symbol) {
+                    scratchpadText.value += symbol;
+                    focusInput('scratchpad-area');
+                }
+
+                function insertSymbolDirectAnswer(symbol) {
+                    directAnswer.value += symbol;
+                    focusInput('direct-input');
+                }
+
+                function isImplicitSideBySideVar(str) {
+                    return /[a-z]{2}/i.test(str) && !str.includes('^') && !str.includes('²');
+                }
+
+                function parseTerms(str) {
+                    let cleaned = str
+                        .replace(/\s+/g, '')
+                        .toLowerCase()
+                        .replace(/\*/g, '·')
+                        .replace(/(\w)\^2/g, '$1²')
+                        .replace(/\(/g, '') .replace(/\)/g, '')
+                        .replace(/--/g, '+')
+                        .replace(/\+-/g, '-')
+                        .replace(/-\+/g, '-');
+
+                    const rawTerms = cleaned.match(/([+-]?[^+-]+)/g) || [];
+                    const termMap = {};
+
+                    for (let t of rawTerms) {
+                        let sign = 1;
+                        if (t.startsWith('-')) {
+                            sign = -1;
+                            t = t.substring(1);
+                        } else if (t.startsWith('+')) {
+                            t = t.substring(1);
+                        }
+
+                        const varMatch = t.match(/([a-z]²|[a-z])/i);
+                        let key = varMatch ? varMatch[0] : '';
+                        let coeffStr = varMatch ? t.replace(varMatch[0], '') : t;
+
+                        let coeff = 1;
+                        if (coeffStr === '') coeff = 1;
+                        else coeff = parseFloat(coeffStr);
+
+                        coeff = coeff * sign;
+
+                        termMap[key] = (termMap[key] || 0) + coeff;
+                    }
+
+                    return termMap;
+                }
+
+                function isMathEquivalent(inputStr, targetStr) {
+                    try {
+                        const mapIn = parseTerms(inputStr);
+                        const mapTarget = parseTerms(targetStr);
+
+                        const keys = new Set([...Object.keys(mapIn), ...Object.keys(mapTarget)]);
+                        for (let k of keys) {
+                            if ((mapIn[k] || 0) !== (mapTarget[k] || 0)) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    } catch (e) {
+                        return false;
+                    }
+                }
+
+                function checkSignMismatch(inputStr, targetStr) {
+                    const normIn = inputStr.replace(/\s+/g, '').replace(/-/g, '');
+                    const normTarget = targetStr.replace(/\s+/g, '').replace(/-/g, '');
+                    return isMathEquivalent(normIn, normTarget);
+                }
+
+                function submitStep(idx) {
+                    const step = steps.value[idx];
+                    feedback.value = null;
+                    step.hasError = false;
+
+                    if (isImplicitSideBySideVar(step.value)) {
+                        step.hasError = true;
+                        feedback.value = { 
+                            type: 'error', 
+                            msg: 'Använd potenser för variabelmultiplikation (skriv t.ex. x² eller x^2 istället för xx).' 
+                        };
+                        return;
+                    }
+
+                    const isCorrect = isMathEquivalent(step.value, step.target);
+
+                    if (isCorrect) {
+                        step.disabled = true;
+
+                        if (currentPhase.value === 2 && areaModel.value) {
+                            if (step.isCell1) {
+                                areaModel.value.cell1Solved = true;
+                                areaModel.value.cell1Value = formatPrettyMath(step.target);
+                            } else if (step.isCell2) {
+                                areaModel.value.cell2Solved = true;
+                                areaModel.value.cell2Value = formatPrettyMath(step.target);
+                            }
+                        }
+
+                        if (idx + 1 < steps.value.length) {
+                            activeStepIdx.value = idx + 1;
+                            activeInputId.value = 'step-input-' + (idx + 1);
+                            steps.value[idx + 1].disabled = false;
+                            feedback.value = { 
+                                type: 'success', 
+                                msg: `Rätt svar: ${formatPrettyMath(step.target)}` 
+                            };
+                            nextTick(() => focusInput('step-input-' + (idx + 1)));
+                        } else {
+                            handleExerciseSuccess();
+                        }
+                    } else {
+                        step.hasError = true;
+                        if (checkSignMismatch(step.value, step.target)) {
+                            feedback.value = { 
+                                type: 'error', 
+                                msg: 'Tänk på teckenreglerna: lika tecken ger positivt svar, olika tecken ger negativt svar.' 
+                            };
+                        } else {
+                            feedback.value = { 
+                                type: 'error', 
+                                msg: 'Inte helt rätt ännu. Kontrollera multiplikationen eller tecknen.' 
+                            };
+                        }
+                    }
+                }
+
+                function submitDirect() {
+                    feedback.value = null;
+                    directError.value = false;
+
+                    if (isImplicitSideBySideVar(directAnswer.value)) {
+                        directError.value = true;
+                        feedback.value = { 
+                            type: 'error', 
+                            msg: 'Använd potenser för variabelmultiplikation (skriv t.ex. x² eller x^2 istället för xx).' 
+                        };
+                        return;
+                    }
+
+                    if (isMathEquivalent(directAnswer.value, currentExercise.value.final)) {
+                        handleExerciseSuccess();
+                    } else {
+                        directError.value = true;
+                        if (checkSignMismatch(directAnswer.value, currentExercise.value.final)) {
+                            feedback.value = { 
+                                type: 'error', 
+                                msg: 'Tänk på teckenreglerna: lika tecken ger positivt svar, olika tecken ger negativt svar.' 
+                            };
+                        } else {
+                            feedback.value = { 
+                                type: 'error', 
+                                msg: 'Inte helt rätt. Kontrollera din uträkning i anteckningarna.' 
+                            };
+                        }
+                    }
+                }
+
+                function handleExerciseSuccess() {
+                    const prettyAnswer = formatPrettyMath(currentExercise.value.final);
+                    feedback.value = { 
+                        type: 'success', 
+                        msg: `Rätt svar: ${prettyAnswer}` 
+                    };
+                    isCurrentExerciseComplete.value = true;
+                    phaseStats.value[currentPhase.value].completed++;
+
+                    if (phaseStats.value[currentPhase.value].completed >= targetForPhase(currentPhase.value)) {
+                        setTimeout(() => {
+                            triggerPhaseCompletionModal();
+                        }, 400);
+                    }
+                }
+
+                function nextExerciseManually() {
+                    loadNextExercise();
+                }
+
+                function triggerPhaseCompletionModal() {
+                    const total = targetForPhase(currentPhase.value);
+                    if (currentPhase.value < 3) {
+                        completionModal.value = {
+                            title: `Fas ${currentPhase.value} Slutförd! 🎉`,
+                            body: `Bra jobbat! Du har klarat alla ${total} uppgifter i denna fas.`,
+                            btnText: `Starta Fas ${currentPhase.value + 1}`,
+                            isFinal: false
+                        };
+                    } else {
+                        completionModal.value = {
+                            title: 'Alla faser avklarade! 🏆',
+                            body: 'Bra jobbat! Du har klarat alla faser med variabler.',
+                            btnText: 'Stäng och granska',
+                            isFinal: true
+                        };
+                    }
+                }
+
+                function closeCompletionModal() {
+                    if (!completionModal.value.isFinal) {
+                        currentPhase.value++;
+                    }
+                    completionModal.value = null;
+                    loadNextExercise();
+                }
+
+                function switchPhase(p) {
+                    if (isPhaseUnlocked(p)) {
+                        currentPhase.value = p;
+                        loadNextExercise();
+                    }
+                }
+
+                function resetCurrentWorkspace() {
+                    steps.value.forEach(s => { s.value = ''; s.hasError = false; });
+                    directAnswer.value = '';
+                    directError.value = false;
+                    feedback.value = null;
+                    isCurrentExerciseComplete.value = false;
+                    if (areaModel.value) {
+                        areaModel.value.cell1Solved = false;
+                        areaModel.value.cell2Solved = false;
+                    }
+                }
+
+                function triggerHint() {
+                    feedback.value = { type: 'error', msg: `💡 Ledtråd: ${currentExercise.value.hint}` };
+                }
+
+                onMounted(() => {
+                    window.addEventListener('keydown', (e) => {
+                        if (e.shiftKey && (e.key === 'L' || e.key === 'l')) {
+                            e.preventDefault();
+                            teacherMode.value = true;
+                        }
+                    });
+                    loadNextExercise();
+                });
+
+                return {
+                    targetForPhase,
+                    currentPhase,
+                    workspaceMode,
+                    teacherMode,
+                    phaseStats,
+                    currentExercise,
+                    areaModel,
+                    steps,
+                    activeStepIdx,
+                    activeInputId,
+                    directAnswer,
+                    directError,
+                    scratchpadText,
+                    feedback,
+                    hintMessage,
+                    completionModal,
+                    isCurrentExerciseComplete,
+                    phasesMeta,
+                    currentPhaseData,
+                    isPhaseUnlocked,
+                    getPhaseBtnClass,
+                    switchPhase,
+                    insertSymbolStep,
+                    insertSymbolDirect,
+                    insertSymbolDirectAnswer,
+                    submitStep,
+                    submitDirect,
+                    nextExerciseManually,
+                    resetCurrentWorkspace,
+                    triggerHint,
+                    closeCompletionModal
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html><script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="2709d9d6-0659-4c76-9fb4-aef53c7665aa" data-app-host="app.netlify.com" data-account-tier="free"></script>
